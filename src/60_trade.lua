@@ -11,6 +11,7 @@ V.Trade = (function()
     }
 
     T.Prices = nil
+    T.Meta = {}
     T.PriceCount = 0
     T.Loaded = false
     T.Fetching = false
@@ -35,8 +36,23 @@ V.Trade = (function()
         return key ~= "" and key or nil
     end
 
+    local function isChromaName(name)
+        if type(name) ~= "string" then
+            return false
+        end
+        return name:lower():find("^%s*chroma%s+") ~= nil
+    end
+
+    local function baseName(name)
+        if type(name) ~= "string" then
+            return ""
+        end
+        return (name:gsub("^%s*[Cc][Hh][Rr][Oo][Mm][Aa]%s+", ""))
+    end
+
     local function buildIndex(data)
         local chosen = {}
+        local meta = {}
         local count = 0
         for key, entry in pairs(data) do
             if type(entry) == "table" then
@@ -50,6 +66,9 @@ V.Trade = (function()
                     local normalized = norm(itemName)
                     if normalized then
                         local priority = CAT_PRIORITY[category] or 50
+                        if category == "chromas" then
+                            priority = CAT_PRIORITY.chromas
+                        end
                         local current = chosen[normalized]
                         if not current then
                             chosen[normalized] = { value = value, priority = priority, name = itemName }
@@ -60,6 +79,10 @@ V.Trade = (function()
                             chosen[normalized].priority = priority
                             chosen[normalized].name = itemName
                         end
+                        meta[normalized] = {
+                            category = category,
+                            name = itemName,
+                        }
                     end
                 end
             end
@@ -68,7 +91,7 @@ V.Trade = (function()
         for key, entry in pairs(chosen) do
             prices[key] = entry.value
         end
-        return prices, count
+        return prices, count, meta
     end
 
     local function httpGetText(url)
@@ -123,6 +146,7 @@ V.Trade = (function()
                 fetchedAt = T.FetchedAt,
                 count = T.PriceCount,
                 prices = T.Prices,
+                meta = T.Meta,
             }
             writefile(CachePath, Http:JSONEncode(payload))
         end)
@@ -145,6 +169,7 @@ V.Trade = (function()
                 return
             end
             local prices = {}
+            local meta = {}
             local count = 0
             for key, value in pairs(decoded.prices) do
                 local v = tonumber(value)
@@ -153,8 +178,19 @@ V.Trade = (function()
                     count = count + 1
                 end
             end
+            if type(decoded.meta) == "table" then
+                for key, entry in pairs(decoded.meta) do
+                    if type(key) == "string" and type(entry) == "table" then
+                        meta[key] = {
+                            category = tostring(entry.category or "misc"),
+                            name = tostring(entry.name or key),
+                        }
+                    end
+                end
+            end
             if count >= 50 then
                 T.Prices = prices
+                T.Meta = meta
                 T.PriceCount = count
                 T.Loaded = true
                 T.FetchedAt = tonumber(decoded.fetchedAt) or 0
@@ -164,15 +200,35 @@ V.Trade = (function()
         end)
     end
 
-    function T.GetValue(name)
+    function T.GetValue(name, chroma)
         if not T.Prices then
             return nil
+        end
+        if chroma then
+            local chromaKey = norm("Chroma " .. baseName(name))
+            if chromaKey and T.Prices[chromaKey] ~= nil then
+                return T.Prices[chromaKey]
+            end
         end
         local key = norm(name)
         if not key then
             return nil
         end
+        if isChromaName(name) then
+            local chromaValue = T.Prices[key]
+            if chromaValue ~= nil then
+                return chromaValue
+            end
+            local baseKey = norm(baseName(name))
+            return baseKey and T.Prices[baseKey] or nil
+        end
         return T.Prices[key]
+    end
+
+    function T.GetCategory(name)
+        local key = norm(name)
+        local entry = key and T.Meta[key] or nil
+        return entry and entry.category or nil
     end
 
     local function fetchBlocking()
@@ -194,10 +250,11 @@ V.Trade = (function()
         if type(decoded) ~= "table" then
             error("payload was not a JSON object")
         end
-        local prices, count = buildIndex(decoded)
+        local prices, count, meta = buildIndex(decoded)
         if count < 50 then
             error("too few item values: " .. tostring(count))
         end
+        T.Meta = meta
         local stamp = body:match("Values Last Updated %- ([^<]+)")
         if stamp then
             stamp = stamp:gsub("^%s+", ""):gsub("%s+$", "")
@@ -275,12 +332,12 @@ V.Trade = (function()
         if not parent then
             return false
         end
-        local old = parent:FindFirstChild("VertexTradeOverlay")
+        local old = parent:FindFirstChild("MM2FuckerTradeOverlay")
         if old then
             old:Destroy()
         end
         local screen = Instance.new("ScreenGui")
-        screen.Name = "VertexTradeOverlay"
+        screen.Name = "MM2FuckerTradeOverlay"
         screen.ResetOnSpawn = false
         screen.IgnoreGuiInset = true
         screen.DisplayOrder = 950
@@ -322,7 +379,7 @@ V.Trade = (function()
         title.TextSize = 14
         title.TextColor3 = Color3.fromRGB(238, 242, 250)
         title.TextXAlignment = Enum.TextXAlignment.Left
-        title.Text = "VERTEX TRADE VALUES"
+        title.Text = "MM2 TRADE VALUES"
         title.Parent = panel
         local status = Instance.new("TextLabel")
         status.AutoLocalize = false
@@ -399,15 +456,46 @@ V.Trade = (function()
         local colored = nameFrame and nameFrame:FindFirstChild("ColoredName")
         local name = label and label:IsA("TextLabel") and label.Text or ""
         name = name:gsub("^%s+", ""):gsub("%s+$", "")
+        local altName = colored and colored:IsA("TextLabel") and colored.Text or ""
+        altName = altName:gsub("^%s+", ""):gsub("%s+$", "")
         if name == "" or name == "..." or name == "Loading" then
-            local alt = colored and colored:IsA("TextLabel") and colored.Text or ""
-            alt = alt:gsub("^%s+", ""):gsub("%s+$", "")
-            if alt ~= "" and alt ~= "..." and alt ~= "Loading" then
-                name = alt
+            if altName ~= "" and altName ~= "..." and altName ~= "Loading" then
+                name = altName
             end
         end
         if name == "" or name == "..." or name == "Loading" then
             name = "Unknown item"
+        end
+        -- Chroma detection: explicit name, colored name, attribute, or a Chroma label in the slot.
+        local chroma = isChromaName(name) or isChromaName(altName)
+        if not chroma then
+            local okAttr, attr = pcall(function()
+                return slot:GetAttribute("Chroma") or slot:GetAttribute("IsChroma") or slot:GetAttribute("ChromaName")
+            end)
+            if okAttr and attr ~= nil and attr ~= false and tostring(attr) ~= "" then
+                chroma = true
+            end
+        end
+        if not chroma and slot and slot:IsA("Instance") then
+            local okFind, found = pcall(function()
+                return slot:FindFirstChild("Chroma", true)
+                        or slot:FindFirstChild("ChromaLabel", true)
+                        or slot:FindFirstChild("ChromaIcon", true)
+            end)
+            if okFind and found then
+                chroma = true
+            end
+        end
+        if not chroma then
+            local okDesc, hit = pcall(function()
+                for _, d in ipairs(slot:GetDescendants()) do
+                    if d:IsA("TextLabel") and isChromaName(d.Text) then
+                        return true
+                    end
+                end
+                return false
+            end)
+            chroma = okDesc and hit == true
         end
         local container = slot:FindFirstChild("Container")
         local amountLabel = container and container:FindFirstChild("Amount")
@@ -417,7 +505,7 @@ V.Trade = (function()
         if count < 1 or count > 9999 then
             count = 1
         end
-        return name, count
+        return name, count, chroma
     end
 
     local function parseOffer(offerFrame)
@@ -431,8 +519,8 @@ V.Trade = (function()
             local index = slot.Name:match("^NewItem(%d+)$")
             if index and slot:IsA("Frame") and slot.Visible and not seen[index] then
                 seen[index] = true
-                local name, count = readSlot(slot)
-                items[#items + 1] = { Name = name, Count = count, Slot = slot }
+                local name, count, chroma = readSlot(slot)
+                items[#items + 1] = { Name = name, Count = count, Chroma = chroma, Slot = slot }
             end
         end
         return items
@@ -441,7 +529,7 @@ V.Trade = (function()
     local function summarize(items)
         local summary = { Total = 0, Unknown = 0, Count = #items, Lines = {} }
         for _, item in ipairs(items) do
-            local value = T.GetValue(item.Name)
+            local value = T.GetValue(item.Name, item.Chroma)
             local lineTotal = value and value * item.Count or nil
             if lineTotal then
                 summary.Total = summary.Total + lineTotal
@@ -451,6 +539,7 @@ V.Trade = (function()
             summary.Lines[#summary.Lines + 1] = {
                 Name = item.Name,
                 Count = item.Count,
+                Chroma = item.Chroma == true,
                 Value = value,
                 Total = lineTotal,
             }
@@ -477,13 +566,29 @@ V.Trade = (function()
     end
 
     local function appendOffer(lines, title, summary, color)
-        lines[#lines + 1] = ("<font color=\"%s\"><b>%s</b></font>  (%d items)"):format(color, title, summary.Count)
+        local liveCount = 0
+        local chromaCount = 0
+        for _, item in ipairs(summary.Lines) do
+            liveCount = liveCount + (item.Total and item.Count or 0)
+            if item.Chroma then
+                chromaCount = chromaCount + item.Count
+            end
+        end
+        local header = ("<font color=\"%s\"><b>%s</b></font>  (%d stacks, %d items"):format(color, title, summary.Count, liveCount)
+        if chromaCount > 0 then
+            header = header .. (" | <font color=\"#ff7ae0\">%d chroma</font>"):format(chromaCount)
+        end
+        lines[#lines + 1] = header .. ")"
         if summary.Count == 0 then
             lines[#lines + 1] = "  <font color=\"#8a93a6\">empty</font>"
         end
         for _, item in ipairs(summary.Lines) do
             local price = item.Total and valueText(item.Total) or ("<font color=\"#ff5c5c\">%s</font>"):format("unpriced")
-            lines[#lines + 1] = ("  %-17s x%-3d %s"):format(esc(shortName(item.Name)), item.Count, price)
+            local nameText = esc(shortName(baseName(item.Name)))
+            if item.Chroma then
+                nameText = "<font color=\"#ff7ae0\">CHROMA</font> " .. nameText
+            end
+            lines[#lines + 1] = ("  %-17s x%-3d %s"):format(nameText, item.Count, price)
             if item.Total and item.Count > 1 then
                 lines[#lines + 1] = ("      <font color=\"#8a93a6\">%s each</font>"):format(valueText(item.Value))
             end
@@ -515,13 +620,28 @@ V.Trade = (function()
         lines[#lines + 1] = ""
         if T.Loaded then
             local net = theirSummary.Total - yourSummary.Total
+            local base = math.max(yourSummary.Total, theirSummary.Total)
+            local pct = base > 0 and ("%.0f%%"):format(math.abs(net) / base * 100) or "0%"
             if net > 0 then
-                lines[#lines + 1] = ("<font color=\"#30ff6a\"><b>NET +%s in your favor</b></font>"):format(valueText(net))
+                lines[#lines + 1] = ("<font color=\"#30ff6a\"><b>NET +%s in your favor (+%s)</b></font>"):format(valueText(net), pct)
             elseif net < 0 then
-                lines[#lines + 1] = ("<font color=\"#ff5c5c\"><b>NET -%s you overpay</b></font>"):format(valueText(-net))
+                lines[#lines + 1] = ("<font color=\"#ff5c5c\"><b>NET -%s you overpay (-%s)</b></font>"):format(valueText(-net), pct)
             else
                 lines[#lines + 1] = "<font color=\"#eef2fa\"><b>NET EVEN</b></font>"
             end
+            local verdict = "FAIR TRADE"
+            local verdictColor = "#30ff6a"
+            if net < 0 and math.abs(net) / math.max(yourSummary.Total, 1) > 0.12 then
+                verdict = "DO NOT ACCEPT"
+                verdictColor = "#ff5c5c"
+            elseif net > 0 and net / math.max(theirSummary.Total, 1) > 0.12 then
+                verdict = "GOOD DEAL"
+                verdictColor = "#30ff6a"
+            elseif math.abs(net) > 0 then
+                verdict = "SLIGHT " .. (net > 0 and "WIN" or "LOSS")
+                verdictColor = net > 0 and "#a6ff6a" or "#ffb347"
+            end
+            lines[#lines + 1] = ("<font color=\"%s\"><b>%s</b></font>"):format(verdictColor, verdict)
         end
         if T.Body then
             T.Body.Text = table.concat(lines, "\n")
@@ -551,7 +671,7 @@ V.Trade = (function()
                 if not badge or not badge.Parent then
                     badge = Instance.new("TextLabel")
                     badge.AutoLocalize = false
-                    badge.Name = "VertexValueBadge"
+                    badge.Name = "MM2FuckerValueBadge"
                     badge.BackgroundColor3 = Color3.fromRGB(10, 12, 16)
                     badge.BackgroundTransparency = 0.12
                     badge.BorderSizePixel = 0
@@ -567,11 +687,18 @@ V.Trade = (function()
                     badge.Parent = slot
                     T.Badges[slot] = badge
                 end
-                local value = T.GetValue(item.Name)
+                local value = T.GetValue(item.Name, item.Chroma)
                 if value then
                     local total = value * item.Count
-                    badge.Text = item.Count > 1 and ("$" .. V.FormatNumber(total)) or ("$" .. V.FormatNumber(value))
-                    badge.TextColor3 = Color3.fromRGB(48, 255, 106)
+                    local prefix = item.Chroma and "C " or ""
+                    badge.Text = prefix .. "$" .. V.FormatNumber(total)
+                    if item.Chroma then
+                        badge.TextColor3 = Color3.fromRGB(255, 122, 224)
+                    elseif total >= 50000 then
+                        badge.TextColor3 = Color3.fromRGB(255, 214, 70)
+                    else
+                        badge.TextColor3 = Color3.fromRGB(48, 255, 106)
+                    end
                 elseif T.Loaded then
                     badge.Text = "no value"
                     badge.TextColor3 = Color3.fromRGB(255, 150, 90)

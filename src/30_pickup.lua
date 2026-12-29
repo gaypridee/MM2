@@ -524,7 +524,7 @@ V.Pickup = (function()
         return sent
     end
 
-    function P.TriggerManual()
+    function P.TriggerManual(silent)
         manualUntil = os.clock() + 2.5
         nextAttempt = 0
         if hasGun() then
@@ -534,7 +534,7 @@ V.Pickup = (function()
         else
             status = "Grab gun requested"
         end
-        if V.Notify then
+        if not silent and V.Notify then
             V.Notify("Gun pickup", status)
         end
     end

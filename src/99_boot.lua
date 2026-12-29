@@ -17,6 +17,8 @@ local function boot()
     V.Fling.Init()
     V.Teleport.Init()
     V.AntiFling.Init()
+    V.AutoFarm.Init()
+    V.Murder.Init()
     V.Trade.Init()
     V.Misc.Init()
     V.UI.Build()
@@ -59,6 +61,16 @@ function V.Unload()
         end
     end)
     pcall(function()
+        if V.AutoFarm then
+            V.AutoFarm.Cleanup()
+        end
+    end)
+    pcall(function()
+        if V.Murder then
+            V.Murder.Cleanup()
+        end
+    end)
+    pcall(function()
         if V.Trade then
             V.Trade.Cleanup()
         end
@@ -83,9 +95,6 @@ function V.Unload()
     if env then
         if env.__MM2Fucker == V then
             env.__MM2Fucker = nil
-        end
-        if env.__VertexMM2 == V then
-            env.__VertexMM2 = nil
         end
     end
 end

@@ -2,10 +2,12 @@
 V.Roles = (function()
     local Players = V.Services.Players
     local RS = V.Services.ReplicatedStorage
+    local CollectionService = game:GetService("CollectionService")
     local R = {}
     local roundModule = nil
     local lastAttempt = -math.huge
     local mode = "Unknown"
+    local GUN_NAMES = { Gun = true, Revolver = true }
 
     local ROLE_COLORS = {
         Murderer = Color3.fromRGB(255, 72, 72),
@@ -93,13 +95,64 @@ V.Roles = (function()
         return nil
     end
 
+    local function isGunTool(inst)
+        if not inst or not inst:IsA("Tool") then
+            return false
+        end
+        if GUN_NAMES[inst.Name] then
+            return true
+        end
+        local ok, tagged = pcall(function()
+            return inst:HasTag("Weapon_Gun")
+        end)
+        if ok and tagged then
+            return true
+        end
+        local ok2, col = pcall(function()
+            return CollectionService:HasTag(inst, "Weapon_Gun")
+        end)
+        return ok2 and col == true
+    end
+
+    -- True the instant a player carries the gun, equipped in Character or still in Backpack.
+    function R.HoldsGun(player)
+        if not player then
+            return false
+        end
+        local char = player.Character
+        if char then
+            for _, child in ipairs(char:GetChildren()) do
+                if isGunTool(child) then
+                    return true
+                end
+            end
+        end
+        local backpack = player:FindFirstChild("Backpack")
+        if backpack then
+            for _, child in ipairs(backpack:GetChildren()) do
+                if isGunTool(child) then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
     function R.Role(player)
         local row = R.Data(player)
         local role = row and row.Role
-        if type(role) == "string" and #role > 0 then
-            return role
+        if type(role) ~= "string" or #role == 0 then
+            role = nil
         end
-        return nil
+        -- Gun possession is the live Hero signal: the moment an innocent picks the gun up
+        -- (equipped or in Backpack) the round role becomes Hero, before the role table updates.
+        -- Sheriff, Murderer, dead and spectator roles keep their own color.
+        local keepRole = role == "Sheriff" or role == "Hero" or role == "Murderer"
+            or role == "Dead" or role == "Spectator"
+        if not keepRole and R.IsAlive(player) and R.HoldsGun(player) then
+            return "Hero"
+        end
+        return role
     end
 
     function R.Perk(player)

@@ -86,7 +86,7 @@ V.UI = (function()
         U.Generation = (U.Generation or 0) + 1
         local generation = U.Generation
         if parent then
-            for _, oldName in ipairs({ "MM2Fucker", "VertexMM2" }) do
+            for _, oldName in ipairs({ "MM2Fucker", "MM2FuckerLegacy" }) do
                 local prior = parent:FindFirstChild(oldName)
                 if prior then
                     pcall(function()
@@ -103,7 +103,6 @@ V.UI = (function()
             Name = "MM2Fucker",
             Title = V.Brand,
             Subtitle = "Murder Mystery 2 cheat suite",
-            Tag = "v" .. tostring(V.Version),
         })
         U.Window = window
 
@@ -474,6 +473,54 @@ V.UI = (function()
         })
         U.SpeedStatus = innocentTab:Label("")
 
+        -- ============================== AUTO FARM =============================
+        local farmTab = window:Tab({ Title = "Auto Farm" })
+        farmTab:Header("Auto Farm", "Collect map coins smoothly at up to 22 studs per second")
+
+        farmTab:Section("Coin Farm")
+        addToggle(farmTab, "AutoFarm.Enabled", {
+            Title = "Enable Auto Farm",
+            Desc = "Glide to each real Coin_Server, register the touch, rest on the ground, repeat",
+            OnChange = function(value)
+                if V.Notify then
+                    V.Notify("Auto Farm", value and "Started" or "Stopped", 2)
+                end
+            end,
+        })
+        addSlider(farmTab, "AutoFarm.Speed", {
+            Title = "Farm Speed",
+            Desc = "Movement speed toward coins. Hard-capped at 22 to avoid server kicks",
+            Min = 16, Max = 22, Step = 1,
+            Format = function(value) return string.format("%d studs/s", math.floor(value + 0.5)) end,
+        })
+        addToggle(farmTab, "AutoFarm.GrabGun", {
+            Title = "Auto Grab Gun",
+            Desc = "Silently use the gun grabber whenever the gun drops during a round",
+        })
+        addSlider(farmTab, "AutoFarm.RestTime", {
+            Title = "Rest Between Coins",
+            Desc = "Stand on the floor this long before moving to the next coin",
+            Min = 0.3, Max = 8, Step = 0.1, Decimals = 1,
+            Format = function(value) return string.format("%.1fs", value) end,
+        })
+        addSlider(farmTab, "AutoFarm.MaxDistance", {
+            Title = "Search Distance",
+            Desc = "Ignore coins further than this from your character",
+            Min = 100, Max = 4000, Step = 50,
+            Format = function(value) return string.format("%dm", math.floor(value + 0.5)) end,
+        })
+        farmTab:Button({
+            Title = "Reset Coin Counter",
+            Callback = function()
+                if V.AutoFarm then
+                    V.AutoFarm.ResetCount()
+                    V.Notify("Auto Farm", "Coin counter reset", 2)
+                end
+            end,
+        })
+        U.AutoFarmStatus = farmTab:Label("")
+        farmTab:Label("Only real CoinCollected events are counted. Coins that refuse to collect are skipped after a few seconds.")
+
         -- =============================== SHERIFF ==============================
         local sheriffTab = window:Tab({ Title = "Sheriff" })
         sheriffTab:Header("Sheriff", "Silent Aim and fully tunable humanized Flick Shot")
@@ -515,115 +562,140 @@ V.UI = (function()
         })
         U.CombatStatus = sheriffTab:Label("")
 
+        local flickLocked = not (V.Combat and V.Combat.IsFlickUnlocked and V.Combat.IsFlickUnlocked())
         sheriffTab:Section("Flick Shot")
+        if flickLocked then
+            sheriffTab:Label("Flick Shot is locked for this user. Whitelist only: psych0pat3, leligoteurprime, ownerofv1")
+        end
         addKeybind(sheriffTab, "Sheriff.FlickKey", {
             Title = "Flick Shot Key",
             Desc = "Fires instantly if a threat is in the crosshair, else flicks the camera and fires",
             KeyboardOnly = true,
+            Locked = flickLocked,
         })
         addToggle(sheriffTab, "Sheriff.FlickEnabled", {
             Title = "Flick Shot Enabled",
             Desc = "Allow the flick keybind to fire",
+            Locked = flickLocked,
         })
         addToggle(sheriffTab, "Sheriff.FlickWallCheck", {
             Title = "Flick Shot Wall Check",
             Desc = "If a wall blocks the shot, do not fire, do not flick and do not equip the gun",
+            Locked = flickLocked,
         })
         addToggle(sheriffTab, "Sheriff.FlickAutoEquip", {
             Title = "Auto Equip Gun",
             Desc = "Pull the gun out of the Backpack before flicking",
+            Locked = flickLocked,
         })
         addDropdown(sheriffTab, "Sheriff.FlickMode", {
             Title = "Flick Motion",
             Desc = "Humanized uses eased curves + jitter, Snap jumps in one frame",
             Values = { "Humanized", "Snap" },
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickSpeed", {
             Title = "Flick Speed",
             Desc = "Multiplier on the move duration window",
             Min = 0.25, Max = 3, Step = 0.05, Decimals = 2,
             Format = function(value) return string.format("%.2fx", value) end,
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickMoveMin", {
             Title = "Move Time Min",
             Desc = "Fastest base camera travel time in seconds",
             Min = 0.01, Max = 0.6, Step = 0.01, Decimals = 2,
             Format = function(value) return string.format("%.2fs", value) end,
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickMoveMax", {
             Title = "Move Time Max",
             Desc = "Slowest base camera travel time in seconds",
             Min = 0.02, Max = 1.0, Step = 0.01, Decimals = 2,
             Format = function(value) return string.format("%.2fs", value) end,
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickCurve", {
             Title = "Flick Curve",
             Desc = "Ease-out exponent. Higher lands faster and settles softer",
             Min = 1, Max = 8, Step = 0.5, Decimals = 1,
             Format = function(value) return string.format("%.1f", value) end,
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickOvershoot", {
             Title = "Overshoot",
             Desc = "Slight arc past the target before locking. 0 disables",
             Min = 0, Max = 3, Step = 0.05, Decimals = 2,
+            Locked = flickLocked,
         })
         addToggle(sheriffTab, "Sheriff.FlickHumanize", {
             Title = "Humanize Motion",
             Desc = "Micro-jitter that decays as the flick lands",
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickJitter", {
             Title = "Jitter Amount",
             Desc = "Wobble amplitude in the humanized flick",
             Min = 0, Max = 3, Step = 0.05, Decimals = 2,
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickJitterFreq", {
             Title = "Jitter Frequency",
             Desc = "Speed of the wobble in radians per second",
             Min = 10, Max = 120, Step = 1,
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickLockTime", {
             Title = "Lock Time",
             Desc = "How long the camera stays on target after the flick",
             Min = 0.02, Max = 0.8, Step = 0.01, Decimals = 2,
             Format = function(value) return string.format("%.2fs", value) end,
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickFireDelay", {
             Title = "Fire Delay",
             Desc = "Extra pause between the camera lock and the shot. 0 fires on lock",
             Min = 0, Max = 0.5, Step = 0.01, Decimals = 2,
             Format = function(value) return string.format("%.2fs", value) end,
+            Locked = flickLocked,
         })
         addToggle(sheriffTab, "Sheriff.FlickReturn", {
             Title = "Return Camera",
             Desc = "Glide the camera back where you were looking after the shot",
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickReturnTime", {
             Title = "Return Time",
             Desc = "Duration of the camera glide back to your original view",
             Min = 0.04, Max = 0.8, Step = 0.01, Decimals = 2,
             Format = function(value) return string.format("%.2fs", value) end,
+            Locked = flickLocked,
         })
         addDropdown(sheriffTab, "Sheriff.FlickReturnEase", {
             Title = "Return Easing",
             Desc = "Curve used for the camera glide back",
             Values = { "Smooth", "Linear", "Sharp" },
+            Locked = flickLocked,
         })
         addDropdown(sheriffTab, "Sheriff.FlickFirePoint", {
             Title = "Aim Point",
             Desc = "Hitbox used for the flick and the shot",
             Values = { "Auto", "Head", "Chest" },
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickCrosshairRange", {
             Title = "Crosshair Radius",
             Desc = "Pixels from screen center for the instant crosshair shot",
             Min = 20, Max = 400, Step = 5,
             Format = function(value) return string.format("%dpx", math.floor(value + 0.5)) end,
+            Locked = flickLocked,
         })
         addSlider(sheriffTab, "Sheriff.FlickCooldown", {
             Title = "Flick Cooldown",
             Desc = "Minimum time between flick shots",
             Min = 0.1, Max = 1.5, Step = 0.02, Decimals = 2,
             Format = function(value) return string.format("%.2fs", value) end,
+            Locked = flickLocked,
         })
 
         sheriffTab:Section("Shot Control")
@@ -644,6 +716,89 @@ V.UI = (function()
             Desc = "Crosshair picks closest to screen center, Nearest picks distance",
             Values = { "Crosshair", "Nearest" },
         })
+
+        -- =============================== MURDER ===============================
+        local murderTab = window:Tab({ Title = "Murder" })
+        murderTab:Header("Murder", "Kill All and Kill Aura using the real knife remotes")
+
+        murderTab:Section("Kill All")
+        addKeybind(murderTab, "Murder.KillAllKey", {
+            Title = "Kill All Key",
+            Desc = "Runs Kill All on every living opponent this round",
+            KeyboardOnly = true,
+        })
+        murderTab:Button({
+            Title = "Run Kill All Now",
+            Accent = true,
+            Callback = function()
+                if V.Murder then
+                    V.Murder.StartKillAll()
+                end
+            end,
+        })
+        murderTab:Button({
+            Title = "Stop Kill All",
+            Callback = function()
+                if V.Murder then
+                    V.Murder.StopKillAll()
+                end
+            end,
+        })
+
+        murderTab:Section("Kill Aura")
+        addToggle(murderTab, "Murder.KillAura", {
+            Title = "Enable Kill Aura",
+            Desc = "Repeats knife contacts on eligible targets within range",
+            OnChange = function(value)
+                if V.Murder then
+                    V.Murder.SetKillAura(value)
+                end
+                if V.Notify then
+                    V.Notify("Kill Aura", value and "Enabled" or "Disabled", 2)
+                end
+            end,
+        })
+        addSlider(murderTab, "Murder.Range", {
+            Title = "Aura Range",
+            Desc = "Maximum target distance. Top value means the whole server",
+            Min = 10, Max = 1000, Step = 10,
+            Format = function(value)
+                if value >= 1000 then
+                    return "Global"
+                end
+                return string.format("%dm", math.floor(value + 0.5))
+            end,
+        })
+        addSlider(murderTab, "Murder.Interval", {
+            Title = "Contact Interval",
+            Desc = "Delay between knife contact sends per target",
+            Min = 0.05, Max = 1.0, Step = 0.01, Decimals = 2,
+            Format = function(value) return string.format("%.2fs", value) end,
+        })
+        addDropdown(murderTab, "Murder.TargetMode", {
+            Title = "Aura Targets",
+            Desc = "All hits everyone in range, Nearest only the closest, Selected uses Fling target",
+            Values = { "All", "Nearest", "Selected" },
+        })
+        addToggle(murderTab, "Murder.AutoEquip", {
+            Title = "Auto Equip Knife",
+            Desc = "Pull the knife out of the Backpack automatically when needed",
+        })
+        addToggle(murderTab, "Murder.AutoSwing", {
+            Title = "Auto Swing",
+            Desc = "Fires KnifeStabbed alongside contacts so the swing matches the hit",
+        })
+        murderTab:Button({
+            Title = "Reset Murder Stats",
+            Callback = function()
+                if V.Murder then
+                    V.Murder.ResetStats()
+                    V.Notify("Murder", "Stats reset", 2)
+                end
+            end,
+        })
+        U.MurderStatus = murderTab:Label("")
+        murderTab:Label("Kill All needs the Murderer knife and stops when the round ends or you die.")
 
         -- ================================ FLING ===============================
         local flingTab = window:Tab({ Title = "Fling" })
@@ -897,6 +1052,26 @@ V.UI = (function()
             end,
         })
         U.FpsStatus = miscTab:Label("")
+        miscTab:Section("Teleport")
+        miscTab:Button({
+            Title = "Teleport To Lobby",
+            Accent = true,
+            Callback = function()
+                if V.Teleport then
+                    V.Teleport.TeleportToLobby()
+                end
+            end,
+        })
+        miscTab:Button({
+            Title = "Teleport To Map",
+            Accent = true,
+            Callback = function()
+                if V.Teleport then
+                    V.Teleport.TeleportToMap()
+                end
+            end,
+        })
+        miscTab:Label("Lobby moves you to the nearest lobby spawn. Map moves you to the active map spawn.")
         miscTab:Section("Legacy")
         addToggle(miscTab, "Misc.StreamProof", {
             Title = "Stream Proof (non-functional)",
@@ -965,6 +1140,12 @@ V.UI = (function()
                     end
                     if V.AntiFling then
                         setLabel(U.AntiFlingStatus, "antifling", V.AntiFling.GetStatus())
+                    end
+                    if V.AutoFarm then
+                        setLabel(U.AutoFarmStatus, "autofarm", (V.AutoFarm.GetStatus()))
+                    end
+                    if V.Murder then
+                        setLabel(U.MurderStatus, "murder", (V.Murder.GetStatus()))
                     end
                     setLabel(U.SpeedStatus, "speed", V.Misc.SpeedStatus)
                     local tradeStatus = V.Trade.Status

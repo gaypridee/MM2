@@ -531,7 +531,7 @@ V.Fling = (function()
         attachment.Parent = record.Root
         local spinner = Instance.new("AngularVelocity")
         record.Spinner = spinner
-        spinner.Name = record.Mode == "Spin" and "VertexContactSpin" or "VertexLaunchTorque"
+        spinner.Name = record.Mode == "Spin" and "MM2FuckerContactSpin" or "MM2FuckerLaunchTorque"
         spinner.Attachment0 = attachment
         spinner.RelativeTo = Enum.ActuatorRelativeTo.World
         spinner.MaxTorque = record.Mode == "Spin" and 1000000000 or 8000000

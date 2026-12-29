@@ -8,7 +8,7 @@ local V: any = {}
 V.Brand = "MM2 Fucker By psych0pat3"
 V.ShortName = "MM2 Fucker"
 V.Author = "psych0pat3"
-V.Version = "3.6.0"
+V.Version = "3.7.0"
 V.Alive = true
 V.Connections = {}
 
@@ -186,10 +186,26 @@ V.Defaults = {
         AntiLag = false,
         StreamProof = false,
     },
+    AutoFarm = {
+        Speed = 22,
+        GrabGun = true,
+        RestTime = 1.5,
+        MaxDistance = 2000,
+        Enabled = false,
+    },
+    Murder = {
+        KillAura = false,
+        AutoEquip = true,
+        AutoSwing = true,
+        Range = 1000,
+        Interval = 0.15,
+        TargetMode = "All",
+        KillAllKey = "K",
+    },
 }
 
 V.Config = V.DeepCopy(V.Defaults)
-V.ConfigVersion = 6
+V.ConfigVersion = 7
 
 V.ConfigFolder = "mm2_fucker"
 V.ConfigPath = V.ConfigFolder .. "/config.json"
@@ -263,6 +279,16 @@ local function normalize(data, legacy)
             cfg.Fling.HoldOffset = 1.0
         end
     end
+    -- v7: the zero-collision anti-fling guard is always armed on upgrade.
+    if not sourceVersion or sourceVersion < 7 then
+        cfg.AntiFling.Enabled = true
+    end
+    cfg.AutoFarm.Speed = math.clamp(tonumber(cfg.AutoFarm.Speed) or 22, 16, 22)
+    cfg.AutoFarm.RestTime = math.clamp(tonumber(cfg.AutoFarm.RestTime) or 1.5, 0.3, 8)
+    cfg.AutoFarm.MaxDistance = math.clamp(tonumber(cfg.AutoFarm.MaxDistance) or 2000, 100, 4000)
+    cfg.AutoFarm.Enabled = false
+    cfg.Murder.Range = math.clamp(tonumber(cfg.Murder.Range) or 1000, 10, 1000)
+    cfg.Murder.Interval = math.clamp(tonumber(cfg.Murder.Interval) or 0.15, 0.05, 1.0)
     cfg.ConfigVersion = V.ConfigVersion
     return cfg
 end
@@ -430,5 +456,4 @@ if genv then
         end
     end
     genv.__MM2Fucker = V
-    genv.__VertexMM2 = V
 end

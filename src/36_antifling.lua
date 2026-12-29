@@ -1,11 +1,12 @@
--- Anti-fling guard (v2):
--- 1. Collision shield: while enabled, every other player's character is stripped of
---    collision on your client so flingers pass straight through you. Your own floor and
---    world collision stay untouched. Restored when disabled, paused for your own fling,
---    or when the script unloads.
--- 2. Launch guard: one pre-physics loop per frame catches impossible velocity or spin,
---    rewinds the root to the last clean frame, zeroes velocities and briefly anchors so
---    the impulse cannot stick.
+-- Anti-fling guard (v3): guaranteed zero collision + launch guard.
+-- 1. Zero-collision shield: every other player's BaseParts are kept CanCollide=false for the
+--    whole time the guard is active. Enforced before every physics step, on DescendantAdded and
+--    on the CanCollide property itself, so a re-enabled part is flipped back the same instant.
+--    Your own floor and world collision stay untouched. Restored when disabled, paused for your
+--    own fling, or when the script unloads.
+-- 2. Launch guard: runs after physics. Impossible velocity, spin, or a sudden launch jump is
+--    rewound to the last clean frame, velocities zeroed and the root briefly anchored so no
+--    impulse can stick.
 -- 3. Loose parts moving at fling speed near you are stripped for the threat window.
 -- 4. Upright lock disables Ragdoll/FallingDown and clears an injected PlatformStand.
 V.AntiFling = (function()
@@ -16,13 +17,12 @@ V.AntiFling = (function()
 
     local FLING_SPIN = 40
     local FLING_SPEED = 150
-    local ANCHOR_HOLD = 0.12
-    local LOOSE_INTERVAL = 0.25
-    local REASSERT_INTERVAL = 0.5
-    local MAX_PARTS_PER_CHAR = 160
+    local ANCHOR_HOLD = 0.14
+    local LOOSE_INTERVAL = 0.2
+    local MAX_PARTS_PER_CHAR = 200
     local TUMBLE = { Enum.HumanoidStateType.FallingDown, Enum.HumanoidStateType.Ragdoll }
 
-    local entries = {}        -- [char] = { Stripped = { [part] = true }, Conns = {}, Count = n }
+    local entries = {}        -- [char] = { Char, Stripped = { [part] = true }, Conns = {}, PropConns = {}, Count = n }
     local playerConns = {}    -- [player] = { CharAdded, CharRemoving, Ancestry }
     local loose = {}          -- [part] = restore deadline (only parts we stripped)
     local guardedPlayers = 0
@@ -34,13 +34,14 @@ V.AntiFling = (function()
     local nextStatusAt = 0
 
     local lastRoot, lastFrame, lastVelY = nil, nil, 0
+    local lastPos, lastPosAt, lastPosRoot = nil, nil, nil
     local safeRoot, safeFrame = nil, nil
     local stableRoot, stableSince = nil, nil
     local resumeAt, lastToast = -math.huge, -math.huge
     local anchor = { Root = nil, Until = 0, Frame = nil }
     local steady = nil
     local myChar, myHum, myRoot = nil, nil, nil
-    local nextLoose, nextReassert = 0, 0
+    local nextLoose = 0
 
     local query = OverlapParams.new()
     query.FilterType = Enum.RaycastFilterType.Exclude
@@ -96,6 +97,7 @@ V.AntiFling = (function()
                 root.AssemblyLinearVelocity = Vector3.zero
                 root.AssemblyAngularVelocity = Vector3.zero
                 root.CFrame = anchor.Frame
+                root.Anchored = true
             end)
             return true
         end
@@ -112,6 +114,18 @@ V.AntiFling = (function()
         guardedPlayers = n
     end
 
+    local function dropPartRecord(entry, part)
+        entry.Stripped[part] = nil
+        entry.SolidRestore[part] = nil
+        local conn = entry.PropConns[part]
+        if conn then
+            entry.PropConns[part] = nil
+            pcall(function()
+                conn:Disconnect()
+            end)
+        end
+    end
+
     local function releaseChar(char)
         local entry = entries[char]
         if not entry then
@@ -123,15 +137,59 @@ V.AntiFling = (function()
                 conn:Disconnect()
             end)
         end
+        for part, conn in pairs(entry.PropConns) do
+            pcall(function()
+                conn:Disconnect()
+            end)
+            entry.PropConns[part] = nil
+        end
         for part in pairs(entry.Stripped) do
-            if part.Parent then
+            -- Only parts that were solid before the shield get their collision back.
+            if part.Parent and entry.SolidRestore[part] then
                 pcall(function()
                     part.CanCollide = true
                 end)
             end
+            entry.Stripped[part] = nil
+            entry.SolidRestore[part] = nil
         end
         strippedParts = math.max(0, strippedParts - (entry.Count or 0))
         countGuarded()
+    end
+
+    local function stripPart(entry, part)
+        if entry.Stripped[part] then
+            if part.CanCollide then
+                entry.SolidRestore[part] = true
+                part.CanCollide = false
+            end
+            return
+        end
+        if entry.Count >= MAX_PARTS_PER_CHAR then
+            return
+        end
+        entry.Stripped[part] = true
+        if part.CanCollide then
+            entry.SolidRestore[part] = true
+            part.CanCollide = false
+        end
+        entry.Count = entry.Count + 1
+        strippedParts = strippedParts + 1
+        -- The game or a flinger script may turn collision back on at any time; flip it back
+        -- synchronously so there is no frame where another player's part is solid.
+        local ok, conn = pcall(function()
+            return part:GetPropertyChangedSignal("CanCollide"):Connect(function()
+                if guardActive and entries[entry.Char] == entry and entry.Stripped[part] then
+                    if part.Parent and part.CanCollide then
+                        entry.SolidRestore[part] = true
+                        part.CanCollide = false
+                    end
+                end
+            end)
+        end)
+        if ok and conn then
+            entry.PropConns[part] = conn
+        end
     end
 
     local function attachChar(char)
@@ -139,36 +197,29 @@ V.AntiFling = (function()
         if existing then
             return existing
         end
-        local entry = { Stripped = {}, Conns = {}, Count = 0 }
+        local entry = { Char = char, Stripped = {}, SolidRestore = {}, Conns = {}, PropConns = {}, Count = 0 }
         entries[char] = entry
         countGuarded()
-        local count = 0
         for _, item in ipairs(char:GetDescendants()) do
-            if count >= MAX_PARTS_PER_CHAR then
+            if entry.Count >= MAX_PARTS_PER_CHAR then
                 break
             end
-            if item:IsA("BasePart") and item.CanCollide then
-                entry.Stripped[item] = true
-                item.CanCollide = false
-                count = count + 1
+            if item:IsA("BasePart") then
+                stripPart(entry, item)
             end
         end
-        entry.Count = count
-        strippedParts = strippedParts + count
         entry.Conns[#entry.Conns + 1] = char.DescendantAdded:Connect(function(item)
-            if entries[char] == entry and item:IsA("BasePart") and item.CanCollide then
-                entry.Stripped[item] = true
-                item.CanCollide = false
-                entry.Count = entry.Count + 1
-                strippedParts = strippedParts + 1
+            if entries[char] == entry and item:IsA("BasePart") then
+                stripPart(entry, item)
             end
         end)
         entry.Conns[#entry.Conns + 1] = char.DescendantRemoving:Connect(function(item)
             if entry.Stripped[item] then
-                entry.Stripped[item] = nil
+                local wasSolid = entry.SolidRestore[item] == true
+                dropPartRecord(entry, item)
                 entry.Count = math.max(0, entry.Count - 1)
                 strippedParts = math.max(0, strippedParts - 1)
-                if item.Parent then
+                if wasSolid and item.Parent then
                     pcall(function()
                         item.CanCollide = true
                     end)
@@ -195,7 +246,7 @@ V.AntiFling = (function()
                     end
                     partsCount = partsCount + 1
                 else
-                    entry.Stripped[part] = nil
+                    dropPartRecord(entry, part)
                 end
             end
         end
@@ -365,10 +416,11 @@ V.AntiFling = (function()
         keepUpright(nil)
         safeRoot, safeFrame = nil, nil
         lastRoot, lastFrame, lastVelY = nil, nil, 0
+        lastPos, lastPosAt, lastPosRoot = nil, nil, nil
         stableRoot, stableSince = nil, nil
     end
 
-    local function launchedNow(root, hum, velocity, spin, mult)
+    local function launchedNow(root, hum, velocity, spin, mult, now)
         local gravity = Workspace.Gravity or 196.2
         local jump = hum.UseJumpPower and hum.JumpPower or math.sqrt(2 * gravity * (hum.JumpHeight or 7.2))
         local side = math.max(150, hum.WalkSpeed * 2.5) * mult
@@ -386,6 +438,15 @@ V.AntiFling = (function()
         if lastRoot == root and velocity.Y < -400 * mult
             and velocity.Y - (lastVelY or 0) < -150 * mult then
             return true
+        end
+        -- A forced CFrame jump: impossible displacement in one physics frame with launch signs.
+        if lastPosRoot == root and lastPos and lastPosAt then
+            local delta = root.Position - lastPos
+            local moved = delta.Magnitude
+            local dt = math.max(now - lastPosAt, 1 / 240)
+            if moved > math.max(60, 600 * dt) and (delta.Y < -30 or spin.Magnitude > 25 or velocity.Magnitude > 120) then
+                return true
+            end
         end
         return false
     end
@@ -408,6 +469,7 @@ V.AntiFling = (function()
         engageAnchor(root, frame, now)
         safeRoot, safeFrame = nil, nil
         stableRoot, stableSince = nil, nil
+        lastPos, lastPosAt, lastPosRoot = nil, nil, nil
         stoppedCount = stoppedCount + 1
         if toast and now - lastToast >= 3 and V.Notify then
             lastToast = now
@@ -432,7 +494,8 @@ V.AntiFling = (function()
         statusText = table.concat(parts, " | ")
     end
 
-    local function step(now)
+    -- Runs before every physics step: enforce zero collision and strip fast loose parts.
+    local function shieldStep(now)
         local config = cfg()
         if not config.Enabled then
             if guardActive then
@@ -440,7 +503,7 @@ V.AntiFling = (function()
                 releaseAll()
                 restoreLoose(now, true)
             end
-            clearSelf()
+            nextLoose = 0
             setStatus(now, "Anti-fling: off")
             return
         end
@@ -449,7 +512,6 @@ V.AntiFling = (function()
                 guardActive = false
                 releaseAll()
                 restoreLoose(now, true)
-                clearSelf()
                 resumeAt = now + math.clamp(tonumber(config.GracePeriod) or 0.5, 0.1, 3)
             end
             setStatus(now, "Anti-fling: paused while you fling")
@@ -458,34 +520,41 @@ V.AntiFling = (function()
         if not guardActive then
             guardActive = true
             syncPlayers()
-            nextReassert = now + REASSERT_INTERVAL
             nextLoose = now
         end
-        if applyAnchor(now) then
-            setStatus(now, "Anti-fling: stabilizing")
-            return
-        end
-        if now >= nextReassert then
-            nextReassert = now + REASSERT_INTERVAL
-            syncPlayers()
-            reassertCollisions()
-        end
-        local char = V.LocalPlayer.Character
+        -- Re-discover players each physics step: a joining player must never be solid for a frame.
+        syncPlayers()
+        reassertCollisions()
         if now >= nextLoose then
             nextLoose = now + LOOSE_INTERVAL
+            local char = V.LocalPlayer.Character
             local rootNow = char and char:FindFirstChild("HumanoidRootPart")
             if rootNow then
                 disarmLoose(rootNow.Position, now)
             end
         end
         restoreLoose(now, false)
+    end
 
+    -- Runs after physics: detect a launch and rewind it in the same frame.
+    local function selfStep(now)
+        local config = cfg()
+        if not config.Enabled or flinging() then
+            clearSelf()
+            return
+        end
+        if applyAnchor(now) then
+            setStatus(now, "Anti-fling: stabilizing")
+            return
+        end
+        local char = V.LocalPlayer.Character
         if char ~= myChar then
             myChar = char
             myHum = char and char:FindFirstChildOfClass("Humanoid") or nil
             myRoot = char and char:FindFirstChild("HumanoidRootPart") or nil
             safeRoot, safeFrame = nil, nil
             lastRoot, lastFrame, lastVelY = nil, nil, 0
+            lastPos, lastPosAt, lastPosRoot = nil, nil, nil
             stableRoot, stableSince = nil, nil
             keepUpright(nil)
         elseif char then
@@ -501,6 +570,7 @@ V.AntiFling = (function()
             keepUpright(nil)
             safeRoot, safeFrame = nil, nil
             lastRoot, lastFrame, lastVelY = nil, nil, 0
+            lastPos, lastPosAt, lastPosRoot = nil, nil, nil
             stableRoot, stableSince = nil, nil
             setStatus(now, nil)
             return
@@ -522,6 +592,7 @@ V.AntiFling = (function()
         if teleportBusy() or myHum.SeatPart or now < resumeAt then
             lastRoot, lastFrame = myRoot, myRoot.CFrame
             lastVelY = myRoot.AssemblyLinearVelocity.Y
+            lastPos, lastPosAt, lastPosRoot = myRoot.Position, now, myRoot
             if teleportBusy() then
                 setStatus(now, "Anti-fling: teleporting")
             elseif myHum.SeatPart then
@@ -533,12 +604,13 @@ V.AntiFling = (function()
         end
         local velocity, spin = myRoot.AssemblyLinearVelocity, myRoot.AssemblyAngularVelocity
         local mult = math.clamp(tonumber(config.SpeedMultiplier) or 1, 0.4, 3)
-        if launchedNow(myRoot, myHum, velocity, spin, mult) then
+        if launchedNow(myRoot, myHum, velocity, spin, mult, now) then
             snapBack(myRoot, now, true)
             setStatus(now, "Anti-fling: stabilizing")
             return
         end
         lastRoot, lastFrame, lastVelY = myRoot, myRoot.CFrame, velocity.Y
+        lastPos, lastPosAt, lastPosRoot = myRoot.Position, now, myRoot
         if stableRoot ~= myRoot then
             stableRoot, stableSince = myRoot, now
         end
@@ -549,11 +621,11 @@ V.AntiFling = (function()
         setStatus(now, nil)
     end
 
-    local function onPreSimulation()
+    local function safeCall(fn, now)
         if not V.Alive then
             return
         end
-        local ok, err = pcall(step, os.clock())
+        local ok, err = pcall(fn, now)
         if not ok then
             lastError = tostring(err)
             guardActive = false
@@ -575,8 +647,13 @@ V.AntiFling = (function()
         V:Conn(Players.PlayerRemoving:Connect(function(player)
             unwatchPlayer(player)
         end))
-        local signal = RunService.PreSimulation or RunService.Stepped or RunService.Heartbeat
-        V:Conn(signal:Connect(onPreSimulation))
+        local shieldSignal = RunService.PreSimulation or RunService.Stepped or RunService.Heartbeat
+        V:Conn(shieldSignal:Connect(function()
+            safeCall(shieldStep, os.clock())
+        end))
+        V:Conn(RunService.Heartbeat:Connect(function()
+            safeCall(selfStep, os.clock())
+        end))
     end
 
     -- Called by the fling engine before it starts: collisions must be back on so the

@@ -4,6 +4,7 @@
 V.Teleport = (function()
     local Players = V.Services.Players
     local UIS = V.Services.UserInputService
+    local Workspace = V.Services.Workspace
     local T = {}
 
     local followPlayer = nil
@@ -107,6 +108,128 @@ V.Teleport = (function()
         graceUntil = now + 0.3
         teleportCount = teleportCount + 1
         return true, nil
+    end
+
+    local function spawnPositionFrom(container)
+        if not container then
+            return nil
+        end
+        local ok, descendant = pcall(function()
+            return container:FindFirstChild("Spawns", true)
+        end)
+        if ok and descendant then
+            for _, child in ipairs(descendant:GetChildren()) do
+                if child:IsA("BasePart") and finite(child.Position) then
+                    return child.Position
+                end
+            end
+        end
+        for _, name in ipairs({ "SpawnLocation", "Spawn", "RandomSpawn" }) do
+            local found = container:FindFirstChild(name, true)
+            if found and found:IsA("BasePart") and finite(found.Position) then
+                return found.Position
+            end
+        end
+        for _, child in ipairs(container:GetDescendants()) do
+            if child:IsA("SpawnLocation") and finite(child.Position) then
+                return child.Position
+            end
+        end
+        return nil
+    end
+
+    local function findLobby()
+        local direct = Workspace:FindFirstChild("Lobby") or Workspace:FindFirstChild("RegularLobby")
+        if direct then
+            return direct
+        end
+        for _, child in ipairs(Workspace:GetChildren()) do
+            if child:IsA("Model") and child.Name:lower():find("lobby", 1, true) then
+                return child
+            end
+        end
+        return nil
+    end
+
+    local function findMap()
+        local best = nil
+        for _, child in ipairs(Workspace:GetChildren()) do
+            if child:IsA("Model") and child.Name ~= "Lobby" and not child.Name:lower():find("lobby", 1, true) then
+                local hasSpawns = child:FindFirstChild("Spawns", true) ~= nil
+                local hasBase = child:FindFirstChild("Base", true) ~= nil
+                if hasSpawns and (hasBase or child.Name ~= "Camera") then
+                    if not best or (hasBase and not best.hasBase) then
+                        best = { Model = child, hasBase = hasBase }
+                    end
+                end
+            end
+        end
+        return best and best.Model or nil
+    end
+
+    local function teleportToPosition(position, label)
+        local now = os.clock()
+        local char, hum, myRoot = rigOf(V.LocalPlayer)
+        if not myRoot then
+            statusText = "Teleport: you are not alive"
+            return false, "You are not alive"
+        end
+        if not finite(position) then
+            statusText = "Teleport: " .. label .. " spawn not found"
+            return false, "Spawn not found"
+        end
+        if hum and hum.SeatPart then
+            pcall(function()
+                hum.Sit = false
+                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end)
+        end
+        local ok, err = pcall(function()
+            myRoot.AssemblyLinearVelocity = Vector3.zero
+            myRoot.AssemblyAngularVelocity = Vector3.zero
+            myRoot.CFrame = CFrame.new(position + Vector3.new(0, 3, 0)) * myRoot.CFrame.Rotation
+        end)
+        if not ok then
+            lastError = tostring(err)
+            statusText = "Teleport: " .. label .. " failed"
+            return false, "Teleport failed"
+        end
+        graceUntil = now + 0.3
+        teleportCount = teleportCount + 1
+        statusText = "Teleport: moved to " .. label
+        if V.Notify then
+            V.Notify("Teleport", "Moved to " .. label, 2)
+        end
+        return true, label
+    end
+
+    function T.TeleportToLobby()
+        local lobby = findLobby()
+        local pos = spawnPositionFrom(lobby)
+        if not pos and lobby then
+            local ok, pivot = pcall(function()
+                return lobby:GetPivot().Position
+            end)
+            if ok and finite(pivot) then
+                pos = pivot + Vector3.new(0, 6, 0)
+            end
+        end
+        return teleportToPosition(pos, "Lobby")
+    end
+
+    function T.TeleportToMap()
+        local map = findMap()
+        local pos = spawnPositionFrom(map)
+        if not pos then
+            -- Fallback: use the game's current respawn location while a round is live.
+            for _, child in ipairs(Workspace:GetChildren()) do
+                if child:IsA("SpawnLocation") and finite(child.Position) then
+                    pos = child.Position
+                    break
+                end
+            end
+        end
+        return teleportToPosition(pos, "Map")
     end
 
     function T.TeleportToTarget()

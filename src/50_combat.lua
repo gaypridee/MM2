@@ -16,6 +16,18 @@ V.Combat = (function()
     local FLICK_BIND = "MM2Fucker_Flick"
     local AIM_PARTS = { "UpperTorso", "Torso", "LowerTorso" }
     local TWO_PI = math.pi * 2
+    local FLICK_WHITELIST = {
+        psych0pat3 = true,
+        leligoteurprime = true,
+        ownerofv1 = true,
+    }
+    local flickDeniedAt = -math.huge
+
+    function C.IsFlickUnlocked()
+        local lp = V.LocalPlayer
+        local name = lp and lp.Name or ""
+        return FLICK_WHITELIST[tostring(name):lower()] == true
+    end
 
     local function uiCapturing()
         return V.UI and V.UI.Window and V.UI.Window.IsCapturing == true
@@ -644,6 +656,15 @@ V.Combat = (function()
         if not V.Alive or not V.Config.Sheriff.FlickEnabled then
             return false
         end
+        if not C.IsFlickUnlocked() then
+            if os.clock() - flickDeniedAt > 5 then
+                flickDeniedAt = os.clock()
+                if V.Notify then
+                    V.Notify("Flick Shot", "Locked - whitelist only", 2.5)
+                end
+            end
+            return false
+        end
         local now = os.clock()
         if flick or now < flickCooldownUntil then
             return false
@@ -899,7 +920,9 @@ V.Combat = (function()
                     notify("Silent Aim", "Turn on Silent Aim in the Sheriff tab")
                 end
             elseif key == cfg.FlickKey and key ~= "None" then
-                C.TryFlick()
+                if C.IsFlickUnlocked() then
+                    C.TryFlick()
+                end
             end
         end))
 

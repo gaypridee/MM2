@@ -308,7 +308,6 @@ V.Theme = (function()
     local ASSET_CANDIDATES = {
         "assets/%s",
         "MM2-Fucker-By-psych0pat3/assets/%s",
-        "vertex-mm2/assets/%s",
         "mm2_fucker/assets/%s",
     }
     local function AssetUrl(relPath)
@@ -321,13 +320,21 @@ V.Theme = (function()
             -- is versioned so an updated icon can never be shadowed by a stale copy.
             local entry = V.AssetData and V.AssetData[relPath]
             if entry and entry.B64 and type(writefile) == "function" then
-                local path = "mm2_fucker/assets/" .. tostring(V.Version or "0") .. "/" .. relPath
-                local wrote = pcall(writefile, path, DecodeBase64(entry.B64))
-                if wrote then
-                    local ok, res = pcall(getcustomasset, path)
-                    if ok and type(res) == "string" and res ~= "" then
-                        assetCache[relPath] = res
-                        return res
+                -- Versioned path first; some executors reject newly created
+                -- version subfolders, so fall back to the flat assets folder.
+                local paths = {
+                    "mm2_fucker/assets/" .. tostring(V.Version or "0") .. "/" .. relPath,
+                    "mm2_fucker/assets/" .. relPath,
+                }
+                local bytes = DecodeBase64(entry.B64)
+                for _, path in ipairs(paths) do
+                    local wrote = pcall(writefile, path, bytes)
+                    if wrote then
+                        local ok, res = pcall(getcustomasset, path)
+                        if ok and type(res) == "string" and res ~= "" then
+                            assetCache[relPath] = res
+                            return res
+                        end
                     end
                 end
             end
@@ -353,6 +360,9 @@ V.Theme = (function()
         Trade = "icons/trade.png",
         Trades = "icons/trade.png",
         Misc = "icons/misc.png",
+        AutoFarm = "icons/autofarm.png",
+        ["Auto Farm"] = "icons/autofarm.png",
+        Murder = "icons/murder.png",
     }
 
     local notifySeq = 0
@@ -889,20 +899,6 @@ V.Theme = (function()
             TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
             Text = brandText, ZIndex = 4,
         })
-        local tagText = tostring(opts.Tag or ("v" .. tostring(V.Version or "3.3.0")))
-        local chipX = math.clamp(60 + TextWidth(brandText, 15, FONT.Bold) + 8, 60, 340)
-        local chipWidth = math.max(42, #tagText * 6 + 16)
-        local versionChip = New("Frame", {
-            Parent = Header, BackgroundColor3 = C.Accent, BackgroundTransparency = 0.86,
-            BorderSizePixel = 0, Position = UDim2.fromOffset(chipX, 9),
-            Size = UDim2.fromOffset(chipWidth, 18), ZIndex = 4,
-        })
-        Corner(versionChip, 9)
-        Stroke(versionChip, C.Accent, 1, 0.6)
-        New("TextLabel", {
-            Parent = versionChip, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
-            Font = FONT.Bold, TextSize = 9, TextColor3 = C.Accent, Text = tagText, ZIndex = 5,
-        })
         local subDot = New("Frame", {
             Parent = Header, BackgroundColor3 = C.Accent, BorderSizePixel = 0,
             Position = UDim2.fromOffset(60, 32), Size = UDim2.fromOffset(5, 5), ZIndex = 4,
@@ -936,7 +932,6 @@ V.Theme = (function()
         })
         Win.KeyHint = keyHint
         Win.KeyHintPill = keyHintPill
-        Win.VersionChip = versionChip
 
         local function iconBar(parent, w, h, rot)
             local b = New("Frame", {
@@ -1059,44 +1054,6 @@ V.Theme = (function()
         })
         FadeGradient(sideLine, C.Stroke, { { 0, 0.75 }, { 0.5, 0.4 }, { 1, 0.8 } }, 90)
 
-        local Footer = New("Frame", {
-            Parent = Root, BackgroundColor3 = C.Card, BackgroundTransparency = 0.2, BorderSizePixel = 0,
-            Position = UDim2.new(0, 10, 1, -56), Size = UDim2.fromOffset(Win.SidebarWidth - 20, 46), ZIndex = 4,
-        })
-        Corner(Footer, 14)
-        Gradient(Footer, Mix(C.Card, C.BgTop, 0.2), C.Card, 90)
-        Stroke(Footer, C.Stroke, 1, 0.45)
-        local footerBar = New("Frame", {
-            Parent = Footer, BackgroundColor3 = C.Accent, BorderSizePixel = 0,
-            Position = UDim2.fromOffset(9, 13), Size = UDim2.fromOffset(3, 20), ZIndex = 5,
-        })
-        Corner(footerBar, 2)
-        Gradient(footerBar, C.Accent, C.AccentAlt, 90)
-        New("TextLabel", {
-            Parent = Footer, BackgroundTransparency = 1, Position = UDim2.fromOffset(18, 7),
-            Size = UDim2.new(1, -30, 0, 16), Font = FONT.Bold, TextSize = 10, TextColor3 = C.Text,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            Text = "MM2 v" .. tostring(V.Version or "3.3.0"), ZIndex = 5,
-        })
-        New("TextLabel", {
-            Parent = Footer, BackgroundTransparency = 1, Position = UDim2.fromOffset(18, 23),
-            Size = UDim2.new(1, -30, 0, 14), Font = FONT.Medium, TextSize = 9, TextColor3 = C.Accent,
-            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
-            Text = "Theme: " .. tostring(T.CurrentTheme or "Emerald"), ZIndex = 5,
-        })
-        local pulseDot = New("Frame", {
-            Parent = Footer, BackgroundColor3 = C.Accent, BorderSizePixel = 0,
-            Position = UDim2.new(1, -17, 0, 11), Size = UDim2.fromOffset(6, 6), ZIndex = 5,
-        })
-        Corner(pulseDot, 3)
-        local pulseScale = Scale(pulseDot, 1)
-        if T.AnimationsEnabled() then
-            local info = TweenInfo.new(1.3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-            TweenService:Create(pulseDot, info, { BackgroundTransparency = 0.55 }):Play()
-            TweenService:Create(pulseScale, info, { Scale = 1.45 }):Play()
-        end
-        Win.Footer = Footer
-
         local Content = New("Frame", {
             Name = "Content", Parent = Root, BackgroundTransparency = 1, BorderSizePixel = 0,
             Position = UDim2.fromOffset(Win.SidebarWidth, Win.HeaderHeight),
@@ -1185,7 +1142,6 @@ V.Theme = (function()
             if Win.Minimized then
                 minBars.v.Visible = true
                 Win.KeyHintPill.Visible = false
-                Win.VersionChip.Visible = false
                 if T.AnimationsEnabled() then
                     local tok = Win.VisibleToken
                     Tween(Root, 0.22, { Size = UDim2.fromOffset(380, Win.HeaderHeight) }, EASE_OUT)
@@ -1195,21 +1151,17 @@ V.Theme = (function()
                         end
                         Content.Visible = false
                         Sidebar.Visible = false
-                        Footer.Visible = false
                     end)
                 else
                     Content.Visible = false
                     Sidebar.Visible = false
-                    Footer.Visible = false
                     Root.Size = UDim2.fromOffset(380, Win.HeaderHeight)
                 end
             else
                 minBars.v.Visible = false
                 Win.KeyHintPill.Visible = true
-                Win.VersionChip.Visible = true
                 Content.Visible = true
                 Sidebar.Visible = true
-                Footer.Visible = true
                 Tween(Root, 0.24, { Size = UDim2.fromOffset(Win.Width, Win.Height) }, EASE_BACK)
             end
             if Win.ActivePopup then
@@ -1265,8 +1217,8 @@ V.Theme = (function()
                 iconTint = New("ImageLabel", {
                     Parent = iconBg, BackgroundTransparency = 1, BorderSizePixel = 0,
                     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
-                    Size = UDim2.fromOffset(16, 16), Image = iconUrl, ImageColor3 = ICON_WHITE,
-                    ImageTransparency = 0.12, ScaleType = Enum.ScaleType.Fit, ZIndex = 5,
+                    Size = UDim2.fromOffset(19, 19), Image = iconUrl, ImageColor3 = ICON_WHITE,
+                    ImageTransparency = 0, ScaleType = Enum.ScaleType.Fit, ZIndex = 5,
                 })
             else
                 iconTint = New("TextLabel", {
@@ -1332,7 +1284,7 @@ V.Theme = (function()
                 Tween(iconActive, 0.18, { BackgroundTransparency = selected and 0 or 1 }, EASE_OUT)
                 Tween(iconBg, 0.18, { BackgroundColor3 = selected and Mix(C.CardHover, C.Accent, 0.25) or Mix(C.CardHover, C.Text, 0.02) }, EASE_OUT)
                 Tween(iconStroke, 0.18, { Color = selected and C.Accent or C.Stroke, Transparency = selected and 0.2 or 0.4 }, EASE_OUT)
-                tweenIcon(0.18, selected and 0 or 0.12, EASE_OUT)
+                tweenIcon(0.18, 0, EASE_OUT)
                 Tween(label, 0.16, { TextColor3 = selected and C.Text or C.Sub }, EASE_OUT)
                 Tween(indicator, 0.18, { BackgroundTransparency = selected and 0 or 1 }, EASE_OUT)
                 Tween(indicatorScale, 0.26, { Scale = selected and 1 or 0.4 }, EASE_BACK)
@@ -1357,7 +1309,6 @@ V.Theme = (function()
                 Tween(hoverBg, 0.18, { BackgroundTransparency = 1 }, EASE_OUT)
                 Tween(iconScale, 0.18, { Scale = 1 }, EASE_OUT)
                 if Win.CurrentTab ~= Tab then
-                    tweenIcon(0.16, 0.12, EASE_OUT)
                     Tween(label, 0.16, { TextColor3 = C.Sub }, EASE_OUT)
                 end
             end)
@@ -1432,8 +1383,8 @@ V.Theme = (function()
                     New("ImageLabel", {
                         Parent = badge, BackgroundTransparency = 1, BorderSizePixel = 0,
                         Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
-                        Size = UDim2.fromOffset(22, 22), Image = badgeIcon,
-                        ImageColor3 = Color3.fromRGB(255, 255, 255),
+                        Size = UDim2.fromOffset(24, 24), Image = badgeIcon,
+                        ImageColor3 = Color3.fromRGB(255, 255, 255), ImageTransparency = 0,
                         ScaleType = Enum.ScaleType.Fit, ZIndex = 2,
                     })
                 else
@@ -1520,6 +1471,54 @@ V.Theme = (function()
 
             local ROW_H = 50
 
+            -- Locked widget: dim overlay with a padlock pill, blocks all pointer input.
+            local function applyLock(row, Widget, w)
+                if not w.Locked then
+                    return
+                end
+                Widget.Locked = true
+                local overlay = New("Frame", {
+                    Parent = row, Name = "LockOverlay", BackgroundColor3 = C.Bg, BackgroundTransparency = 0.45,
+                    BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 25, Active = true,
+                })
+                Corner(overlay, 12)
+                local pill = New("Frame", {
+                    Parent = overlay, BackgroundColor3 = C.Card, BackgroundTransparency = 0.05,
+                    BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+                    Size = UDim2.fromOffset(72, 24), ZIndex = 26,
+                })
+                Corner(pill, 8)
+                Stroke(pill, C.Stroke, 1, 0.3)
+                New("Frame", {
+                    Parent = pill, BackgroundColor3 = C.Sub, BorderSizePixel = 0,
+                    Position = UDim2.fromOffset(10, 4), Size = UDim2.fromOffset(10, 2), ZIndex = 27,
+                })
+                New("Frame", {
+                    Parent = pill, BackgroundColor3 = C.Sub, BorderSizePixel = 0,
+                    Position = UDim2.fromOffset(10, 5), Size = UDim2.fromOffset(2, 5), ZIndex = 27,
+                })
+                New("Frame", {
+                    Parent = pill, BackgroundColor3 = C.Sub, BorderSizePixel = 0,
+                    Position = UDim2.fromOffset(18, 5), Size = UDim2.fromOffset(2, 5), ZIndex = 27,
+                })
+                local body = New("Frame", {
+                    Parent = pill, BackgroundColor3 = C.Sub, BorderSizePixel = 0,
+                    Position = UDim2.fromOffset(8, 10), Size = UDim2.fromOffset(14, 10), ZIndex = 27,
+                })
+                Corner(body, 2)
+                New("Frame", {
+                    Parent = body, BackgroundColor3 = C.Card, BorderSizePixel = 0,
+                    AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                    Size = UDim2.fromOffset(3, 4), ZIndex = 28,
+                })
+                New("TextLabel", {
+                    Parent = pill, BackgroundTransparency = 1, Position = UDim2.fromOffset(22, 0),
+                    Size = UDim2.new(1, -24, 1, 0), Font = FONT.Bold, TextSize = 9,
+                    TextColor3 = C.Sub, TextXAlignment = Enum.TextXAlignment.Center,
+                    Text = "LOCKED", ZIndex = 28,
+                })
+            end
+
             function Tab:Toggle(w)
                 local value = w.Value == true
                 local row = card(ROW_H)
@@ -1600,9 +1599,13 @@ V.Theme = (function()
                     Tween(knobScale, 0.16, { Scale = 1 }, EASE_OUT)
                 end)
                 switch.Activated:Connect(function()
+                    if w.Locked then
+                        return
+                    end
                     Widget:Set(not value)
                 end)
                 paint(false)
+                applyLock(row, Widget, w)
                 return Widget
             end
 
@@ -1703,6 +1706,9 @@ V.Theme = (function()
                     end
                 end)
                 hit.InputBegan:Connect(function(input)
+                    if w.Locked then
+                        return
+                    end
                     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                         draggingSlider = true
                         Tween(knobScale, 0.14, { Scale = 1.32 }, EASE_OUT)
@@ -1741,6 +1747,7 @@ V.Theme = (function()
                     return value
                 end
                 paint()
+                applyLock(row, Widget, w)
                 return Widget
             end
 
@@ -1828,6 +1835,9 @@ V.Theme = (function()
                     return value
                 end
                 function Widget:Listen()
+                    if w.Locked then
+                        return
+                    end
                     if Win.IsCapturing then
                         if Win.ActiveKeybind and Win.ActiveKeybind ~= Widget then
                             Win.ActiveKeybind.Listening = false
@@ -1862,9 +1872,13 @@ V.Theme = (function()
                     end
                 end)
                 btn.Activated:Connect(function()
+                    if w.Locked then
+                        return
+                    end
                     Widget:Listen()
                 end)
                 paint()
+                applyLock(row, Widget, w)
                 return Widget
             end
 
@@ -2041,6 +2055,9 @@ V.Theme = (function()
                 end
                 Widget.Close = closePopup
                 Widget.Open = function()
+                    if w.Locked then
+                        return
+                    end
                     if not popup then
                         Tween(chevL, 0.2, { Rotation = -42 }, EASE_OUT)
                         Tween(chevR, 0.2, { Rotation = 42 }, EASE_OUT)
@@ -2076,6 +2093,9 @@ V.Theme = (function()
                     end
                 end)
                 btn.Activated:Connect(function()
+                    if w.Locked then
+                        return
+                    end
                     if popup then
                         closePopup()
                     else
@@ -2086,6 +2106,7 @@ V.Theme = (function()
                     end
                 end)
                 paint()
+                applyLock(row, Widget, w)
                 return Widget
             end
 
@@ -2153,8 +2174,14 @@ V.Theme = (function()
                 end)
                 if w.Callback then
                     btn.Activated:Connect(function()
+                        if w.Locked then
+                            return
+                        end
                         task.spawn(w.Callback)
                     end)
+                end
+                if w.Locked then
+                    applyLock(btn, { Kind = "Button" }, w)
                 end
                 return btn
             end
@@ -2266,7 +2293,8 @@ V.Theme = (function()
                     end
                     table.clear(rowButtons)
                     for index, entry in ipairs(entries) do
-                        local name = entry.Player.Name
+                        local targetPlayer = entry.Player
+                        local name = targetPlayer.Name
                         local alive = (not V.Roles or not V.Roles.IsAlive) or V.Roles.IsAlive(entry.Player)
                         local roleText = entry.Role and V.Roles.Label(entry.Role) or "Innocent?"
                         if not alive then
@@ -2307,24 +2335,82 @@ V.Theme = (function()
                         Corner(dot, 3)
                         local nameLabel = New("TextLabel", {
                             Parent = rowBtn, BackgroundTransparency = 1,
-                            Position = UDim2.fromOffset(30, 0), Size = UDim2.new(1, -150, 1, 0),
+                            Position = UDim2.fromOffset(30, 0), Size = UDim2.new(1, -190, 1, 0),
                             Font = FONT.Bold, TextSize = 11, TextColor3 = C.Text,
                             TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
                             Text = name, ZIndex = 5,
                         })
                         local roleLabel = New("TextLabel", {
                             Parent = rowBtn, BackgroundTransparency = 1,
-                            Position = UDim2.new(1, -122, 0, 0), Size = UDim2.fromOffset(72, 32),
+                            Position = UDim2.new(1, -160, 0, 0), Size = UDim2.fromOffset(52, 32),
                             Font = FONT.Bold, TextSize = 9, TextColor3 = alive and roleColor or C.Sub,
                             TextXAlignment = Enum.TextXAlignment.Right, Text = roleText, ZIndex = 5,
                         })
                         local distLabel = New("TextLabel", {
                             Parent = rowBtn, BackgroundTransparency = 1,
-                            Position = UDim2.new(1, -48, 0, 0), Size = UDim2.fromOffset(40, 32),
+                            Position = UDim2.new(1, -104, 0, 0), Size = UDim2.fromOffset(30, 32),
                             Font = FONT.Medium, TextSize = 9, TextColor3 = C.Sub,
                             TextXAlignment = Enum.TextXAlignment.Right,
                             Text = tostring(entry.Distance) .. "m", ZIndex = 5,
                         })
+                        local function rowAction(labelText, xOffset, tip, action)
+                            local btn = New("TextButton", {
+                                Parent = rowBtn, BackgroundColor3 = C.CardHover, BackgroundTransparency = 0.1,
+                                BorderSizePixel = 0, AutoButtonColor = false,
+                                AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, xOffset, 0.5, 0),
+                                Size = UDim2.fromOffset(26, 22), Font = FONT.Bold, TextSize = 8,
+                                TextColor3 = C.Text, Text = labelText, ZIndex = 8, Active = true,
+                            })
+                            Corner(btn, 7)
+                            local stroke = Stroke(btn, C.Stroke, 1, 0.45)
+                            btn.MouseEnter:Connect(function()
+                                Tween(btn, 0.1, { BackgroundColor3 = C.Accent, BackgroundTransparency = 0.05 }, EASE_OUT)
+                                stroke.Transparency = 1
+                            end)
+                            btn.MouseLeave:Connect(function()
+                                Tween(btn, 0.12, { BackgroundColor3 = C.CardHover, BackgroundTransparency = 0.1 }, EASE_OUT)
+                                stroke.Transparency = 0.45
+                            end)
+                            btn.Activated:Connect(function()
+                                selectPlayer(name)
+                                if action then
+                                    task.spawn(action)
+                                end
+                            end)
+                            return btn
+                        end
+                        local tpBtn = rowAction("TP", -74, "Teleport to " .. name, function()
+                            V.Config.Fling.TargetName = name
+                            V.Config.Fling.TargetMode = "Selected"
+                            local picker = V.UI and V.UI.Widgets and V.UI.Widgets["Fling.TargetName"]
+                            if picker and picker.Set then
+                                picker:Set(name, true)
+                            end
+                            if V.Teleport and V.Teleport.TeleportToTarget then
+                                local ok, message = V.Teleport.TeleportToTarget()
+                                if V.Notify then
+                                    if ok then
+                                        V.Notify("Teleport", "Teleported to " .. tostring(message), 2)
+                                    else
+                                        V.Notify("Teleport", tostring(message), 3)
+                                    end
+                                end
+                            end
+                        end)
+                        local flingBtn = rowAction("FL", -46, "Fling " .. name, function()
+                            V.Config.Fling.TargetName = name
+                            V.Config.Fling.TargetMode = "Selected"
+                            local picker = V.UI and V.UI.Widgets and V.UI.Widgets["Fling.TargetName"]
+                            if picker and picker.Set then
+                                picker:Set(name, true)
+                            end
+                            if V.Fling and V.Fling.Start then
+                                local ok, message = V.Fling.Start(targetPlayer)
+                                if V.Notify then
+                                    V.Notify("Fling", ok and ("Flinging " .. name) or tostring(message or "Could not fling"), 2)
+                                end
+                            end
+                        end)
                         rowBtn.MouseEnter:Connect(function()
                             if name ~= selected then
                                 Tween(hoverBg, 0.12, { BackgroundTransparency = 0.5 }, EASE_OUT)
@@ -2339,6 +2425,7 @@ V.Theme = (function()
                         rowButtons[name] = {
                             Button = rowBtn, Name = nameLabel, Role = roleLabel,
                             Distance = distLabel, RoleColor = roleColor,
+                            Teleport = tpBtn, Fling = flingBtn,
                             SelBg = selBg, SelStroke = selStroke, Selected = nil,
                         }
                     end
